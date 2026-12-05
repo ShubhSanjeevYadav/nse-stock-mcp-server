@@ -85,7 +85,7 @@ def fetch_quote(ticker: str) -> dict:
 
     
     run_sql(
-        
+        "INSERT OR REPLACE INTO quote_cache (ticker, price, change_pct, sma_20, sma_50, signal, cached_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         (symbol, quote["price"], quote["change_pct"], quote["sma_20"],
          quote["sma_50"], signal, time.time()),
     )
