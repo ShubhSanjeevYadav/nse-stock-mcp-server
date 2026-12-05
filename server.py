@@ -1,5 +1,4 @@
-"""NSE Stock Market & Portfolio MCP Server (FastMCP + yfinance + SQLite)."""
-
+"""NSE Stock Market & Portfolio MCP Server (FastMCP + yfinance + SQLite"""
 import re
 import sqlite3
 import time
@@ -20,10 +19,7 @@ TICKER_PATTERN = re.compile(r"^[A-Z0-9&-]{1,20}\.NS$")
 
 
 def run_sql(query: str, params: tuple = (), fetch: bool = False):
-    """Run ONE parameterized query (? placeholders prevent SQL injection).
-
-    Returns rows if fetch=True, otherwise the number of affected rows.
-    """
+    
     with closing(sqlite3.connect(DB_PATH)) as conn:
         conn.row_factory = sqlite3.Row
         cursor = conn.execute(query, params)
@@ -33,7 +29,7 @@ def run_sql(query: str, params: tuple = (), fetch: bool = False):
 
 
 def init_db() -> None:
-    """Create both tables on startup if they don't exist yet."""
+    
     run_sql("""CREATE TABLE IF NOT EXISTS watchlist (ticker TEXT PRIMARY KEY, notes TEXT,
                added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
     run_sql("""CREATE TABLE IF NOT EXISTS quote_cache (ticker TEXT PRIMARY KEY, price REAL,
@@ -45,7 +41,7 @@ init_db()
 
 
 def normalize_ticker(ticker: str) -> str | None:
-    """Uppercase, trim, append '.NS' if missing; return None if the format is invalid."""
+    
     ticker = ticker.strip().upper()
     if not ticker.endswith(".NS"):
         ticker += ".NS"
@@ -53,10 +49,7 @@ def normalize_ticker(ticker: str) -> str | None:
 
 
 def fetch_quote(ticker: str) -> dict:
-    """Return a quote dict for an NSE ticker (cache first, then yfinance).
-
-    Never raises: any problem comes back as {"error": "..."} instead.
-    """
+ 
     symbol = normalize_ticker(ticker)
     if symbol is None:
         return {"error": f"Invalid ticker format: '{ticker}'"}
@@ -92,7 +85,7 @@ def fetch_quote(ticker: str) -> dict:
 
     
     run_sql(
-        "INSERT OR REPLACE INTO quote_cache VALUES (?, ?, ?, ?, ?, ?, ?)",
+        
         (symbol, quote["price"], quote["change_pct"], quote["sma_20"],
          quote["sma_50"], signal, time.time()),
     )
@@ -102,8 +95,7 @@ def fetch_quote(ticker: str) -> dict:
 
 @mcp.tool
 def get_stock_quote(ticker: str) -> dict:
-    """Get the latest price, daily % change, 20/50-day SMA and bullish/bearish
-    signal for an NSE stock. '.NS' is added automatically (e.g. 'TCS' -> 'TCS.NS')."""
+    
     return fetch_quote(ticker)
 
 
@@ -124,7 +116,7 @@ def add_to_watchlist(ticker: str, notes: str = "") -> str:
 
 @mcp.tool
 def remove_from_watchlist(ticker: str) -> str:
-    """Remove an NSE stock from the watchlist."""
+    
     symbol = normalize_ticker(ticker)
     if symbol is None:
         return f"Invalid ticker format: '{ticker}'"
@@ -134,7 +126,7 @@ def remove_from_watchlist(ticker: str) -> str:
 
 @mcp.resource("watchlist://summary")
 def watchlist_summary() -> str:
-    """Formatted summary of every watchlist stock with its latest SMA signal."""
+    
     rows = run_sql("SELECT ticker, notes FROM watchlist ORDER BY ticker", fetch=True)
     if not rows:
         return "Watchlist is empty. Use add_to_watchlist to add NSE stocks."
@@ -153,7 +145,7 @@ def watchlist_summary() -> str:
 
 @mcp.prompt
 def portfolio_health_check() -> str:
-    """Prompt template for reviewing the health of the saved watchlist."""
+    
     return (
         "Read the resource watchlist://summary and review my NSE watchlist. "
         "Count how many stocks have BULLISH vs BEARISH SMA signals (20-day vs 50-day), "
