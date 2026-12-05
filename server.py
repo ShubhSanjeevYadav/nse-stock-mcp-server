@@ -1,8 +1,5 @@
-"""NSE Stock Market & Portfolio MCP Server (FastMCP + yfinance + SQLite).
+"""NSE Stock Market & Portfolio MCP Server (FastMCP + yfinance + SQLite)."""
 
-NOTE: Never call print() here. stdio transport uses stdout for JSON-RPC
-messages, so a stray print would corrupt the protocol stream.
-"""
 import re
 import sqlite3
 import time
@@ -14,13 +11,14 @@ from fastmcp import FastMCP
 
 mcp = FastMCP("NSE Stock Market & Portfolio Server")
 
-# Store the DB next to this file so it works no matter where Claude Desktop launches us.
+
 DB_PATH = Path(__file__).parent / "portfolio.db"
-CACHE_TTL_SECONDS = 300  # 5-minute cache to avoid hammering yfinance
-TICKER_PATTERN = re.compile(r"^[A-Z0-9&-]{1,20}\.NS$")  # e.g. RELIANCE.NS, M&M.NS
+CACHE_TTL_SECONDS = 300  
+TICKER_PATTERN = re.compile(r"^[A-Z0-9&-]{1,20}\.NS$")  
 
 
-# ---- Database helpers ----
+
+
 def run_sql(query: str, params: tuple = (), fetch: bool = False):
     """Run ONE parameterized query (? placeholders prevent SQL injection).
 
@@ -45,7 +43,7 @@ def init_db() -> None:
 init_db()
 
 
-# ---- Core logic (plain functions, so tools and resources can both reuse them) ----
+
 def normalize_ticker(ticker: str) -> str | None:
     """Uppercase, trim, append '.NS' if missing; return None if the format is invalid."""
     ticker = ticker.strip().upper()
@@ -63,36 +61,36 @@ def fetch_quote(ticker: str) -> dict:
     if symbol is None:
         return {"error": f"Invalid ticker format: '{ticker}'"}
 
-    # 1) Cache lookup: reuse the row if it is younger than 5 minutes.
+    
     rows = run_sql("SELECT * FROM quote_cache WHERE ticker = ?", (symbol,), fetch=True)
     if rows and time.time() - rows[0]["cached_at"] < CACHE_TTL_SECONDS:
         cached = {k: rows[0][k] for k in ("ticker", "price", "change_pct", "sma_20", "sma_50", "signal")}
         return {**cached, "source": "cache"}
 
-    # 2) Cache miss: download ~3 months of daily prices.
+    
     try:
         df = yf.download(symbol, period="3mo", progress=False, multi_level_index=False)
-    except Exception as exc:  # network errors, rate limits, etc.
+    except Exception as exc:  
         return {"error": f"Could not fetch data for {symbol}: {exc}"}
 
     if df is None or df.empty or "Close" not in df.columns:
         return {"error": f"No market data found for {symbol}. Is it a valid NSE ticker?"}
     close = df["Close"].dropna()
-    if len(close) < 50:  # need 50 trading days for the 50-day SMA
+    if len(close) < 50:  
         return {"error": f"Not enough price history for {symbol} to compute SMAs."}
 
-    # 3) Calculate indicators with Pandas.
+    
     price = float(close.iloc[-1])
     change_pct = float((close.iloc[-1] / close.iloc[-2] - 1) * 100)
     sma_20 = float(close.rolling(20).mean().iloc[-1])
     sma_50 = float(close.rolling(50).mean().iloc[-1])
-    # Short-term average above long-term average = bullish trend, otherwise bearish.
+    
     signal = "BULLISH" if sma_20 > sma_50 else "BEARISH"
 
     quote = {"ticker": symbol, "price": round(price, 2), "change_pct": round(change_pct, 2),
              "sma_20": round(sma_20, 2), "sma_50": round(sma_50, 2), "signal": signal}
 
-    # 4) Save to cache (INSERT OR REPLACE overwrites any stale row).
+    
     run_sql(
         "INSERT OR REPLACE INTO quote_cache VALUES (?, ?, ?, ?, ?, ?, ?)",
         (symbol, quote["price"], quote["change_pct"], quote["sma_20"],
@@ -101,7 +99,7 @@ def fetch_quote(ticker: str) -> dict:
     return {**quote, "source": "live"}
 
 
-# ---- MCP Tools: actions the AI can call ----
+
 @mcp.tool
 def get_stock_quote(ticker: str) -> dict:
     """Get the latest price, daily % change, 20/50-day SMA and bullish/bearish
@@ -112,10 +110,10 @@ def get_stock_quote(ticker: str) -> dict:
 @mcp.tool
 def add_to_watchlist(ticker: str, notes: str = "") -> str:
     """Add an NSE stock to the watchlist (or update its notes if already saved)."""
-    quote = fetch_quote(ticker)  # doubles as ticker validation; also warms the cache
+    quote = fetch_quote(ticker)  
     if "error" in quote:
         return f"Not added. {quote['error']}"
-    # ON CONFLICT keeps the original added_at and only updates the notes.
+
     run_sql(
         """INSERT INTO watchlist (ticker, notes) VALUES (?, ?)
            ON CONFLICT(ticker) DO UPDATE SET notes = excluded.notes""",
@@ -134,7 +132,6 @@ def remove_from_watchlist(ticker: str) -> str:
     return f"{symbol} removed from watchlist." if deleted else f"{symbol} was not in the watchlist."
 
 
-# ---- MCP Resource: read-only data the AI can load as context ----
 @mcp.resource("watchlist://summary")
 def watchlist_summary() -> str:
     """Formatted summary of every watchlist stock with its latest SMA signal."""
@@ -154,7 +151,6 @@ def watchlist_summary() -> str:
     return "\n".join(lines)
 
 
-# ---- MCP Prompt: a reusable instruction template the user can trigger ----
 @mcp.prompt
 def portfolio_health_check() -> str:
     """Prompt template for reviewing the health of the saved watchlist."""
@@ -168,4 +164,4 @@ def portfolio_health_check() -> str:
 
 
 if __name__ == "__main__":
-    mcp.run()  # default transport is stdio
+    mcp.run()  
